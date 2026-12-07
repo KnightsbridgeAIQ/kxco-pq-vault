@@ -41,7 +41,7 @@ function parseArgs(args) {
 export async function encrypt(args) {
   if (args.includes('--help') || args.includes('-h')) {
     process.stdout.write(
-      `usage: kxco-vault encrypt <file> --recipient <kxco1...|@keyfile> [--recipient ...] [--out <file.kxco>]\n`,
+      `usage: kxco-vault encrypt <file> --recipient <kxco1...|kxcoh1...|@keyfile> [--recipient ...] [--out <file.kxco>]\n`,
     )
     return 0
   }
@@ -67,7 +67,23 @@ export async function encrypt(args) {
   // Each recipient's key decides its parameter set, and an envelope carries
   // one algorithm line, so every recipient has to share a set.
   const recipientKeys = recipientStrs.map(resolveRecipient)
-  const sets = new Set(recipientKeys.map(kemForPublicKey))
+  const kemOf = recipientKeys.map(kemForPublicKey)
+  const sets = new Set(kemOf)
+  // A hybrid envelope with one ML-KEM-only recipient block in it can be opened
+  // through that block, which voids the hybrid for every recipient. So the two
+  // never share an envelope, and the error says which recipients are not hybrid.
+  if (sets.has('ml-kem-1024-p384') && sets.size > 1) {
+    const pure = kemOf
+      .map((kem, i) => ({ kem, i }))
+      .filter(({ kem }) => !KEMS[kem].hybrid)
+      .map(({ kem, i }) => `recipient ${i + 1} (kid ${computeKid(recipientKeys[i])}, ${kem})`)
+    throw new KxcoVaultError(
+      'encrypt: an MLKEM1024-P384 hybrid envelope cannot include recipients without a hybrid key, ' +
+      `because any one of them could open it without the hybrid: ${pure.join('; ')}. ` +
+      'Either give each of them a hybrid key (kxco-vault keygen --algorithm ml-kem-1024-p384), ' +
+      'or encrypt separately for them',
+    )
+  }
   if (sets.size > 1) {
     throw new KxcoVaultError(
       'encrypt: recipients mix ML-KEM-768 and ML-KEM-1024 keys; an envelope uses one ' +
