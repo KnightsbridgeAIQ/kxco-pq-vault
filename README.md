@@ -10,11 +10,12 @@
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![node](https://img.shields.io/node/v/kxco-pq-vault.svg)](https://nodejs.org)
 
-Post-quantum file and envelope encryption. Encrypts data to one or more ML-KEM-1024 public keys, like PGP, with post-quantum key encapsulation. The encrypted envelope can only be decrypted by the holder of the matching private key. New keys made with kxco-pq-vault use ML-KEM-1024 (FIPS 203, Category 5); ML-KEM-768 keys made earlier keep decrypting.
+Post-quantum file and envelope encryption. Encrypts data to one or more ML-KEM-1024 public keys, like PGP, with post-quantum key encapsulation. The encrypted envelope can only be decrypted by the holder of the matching private key. New keys made with kxco-pq-vault use ML-KEM-1024 (FIPS 203, Category 5); ML-KEM-768 keys made earlier keep decrypting. From 2.1.0 a key can also be the MLKEM1024-P384 hybrid, opt in.
 
-- **Built for harvest-now, decrypt-later.** [Executive Order 14412](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks) names adversaries "collecting United States information now, and decrypting it later once large-scale quantum computers are operational". A vault envelope is pure ML-KEM, ML-KEM-1024 by default, with no classical step, so a copy taken today holds no classical key exchange to break later.
+- **Built for harvest-now, decrypt-later.** [Executive Order 14412](https://www.federalregister.gov/documents/2026/06/25/2026-12909/securing-the-nation-against-advanced-cryptographic-attacks) names adversaries "collecting United States information now, and decrypting it later once large-scale quantum computers are operational". An ML-KEM-1024 envelope, the default, has no classical step, so a copy taken today holds no classical key exchange to break later. A hybrid envelope needs ML-KEM-1024 broken as well as P-384.
 - **The requirement it answers.** [OMB M-26-15](https://www.whitehouse.gov/wp-content/uploads/2026/06/M-26-15-Execution-of-the-Migration-to-Post-Quantum-Cryptography.pdf) tells agencies to prioritise "re-encrypting long-lived sensitive data using keys protected by PQC mechanisms". Archives, backups and ledgers are re-encrypted from the terminal in five lines, shown under [Re-encrypting an archive](#re-encrypting-an-archive).
-- **One envelope, many recipients.** A random 32-byte data key per envelope is wrapped to each recipient's ML-KEM shared secret, so each recipient opens the same plaintext with their own key and nobody shares a secret.
+- **A hybrid for files kept for years, opt in.** `keygen --algorithm ml-kem-1024-p384` makes an MLKEM1024-P384 key: ML-KEM-1024 and P-384 through the combiner of [draft-irtf-cfrg-concrete-hybrid-kems-04](https://www.ietf.org/archive/id/draft-irtf-cfrg-concrete-hybrid-kems-04.txt). [`kxco-post-quantum`](https://github.com/KnightsbridgeAIQ/kxco-post-quantum/blob/main/CONFORMANCE.md) checks it against the draft's 10 test vectors. An envelope sealed to it stays closed if ML-KEM-1024 falls to a classical attack or an implementation flaw, as long as P-384 holds. It does not protect against a quantum computer that breaks ML-KEM-1024, because that machine also breaks P-384.
+- **One envelope, many recipients.** A random 32-byte data key per envelope is wrapped to each recipient's shared secret, so each recipient opens the same plaintext with their own key and nobody shares a secret.
 - **Tampering fails before disclosure.** The whole header is the AES-256-GCM additional authenticated data, so a changed nonce, algorithm line or recipient entry fails decryption before any plaintext is released.
 - **The envelope says what it is.** `KXCO-VAULT/1.0`, an explicit algorithm line and a key id per recipient, so a holder of several keys knows which one applies and a reader years from now knows what produced the file.
 - **A CLI and a library over the same code.** Recipient strings are bech32m, safe to paste into a ticket or an email, and nothing in `src/` opens a socket, so an envelope can be made and opened on an air-gapped machine.
@@ -91,11 +92,31 @@ recipients: 1
 
 `restored.csv` comes back byte-identical, and the envelope opens for the identity it was made for and no other. Pass `--recipient` once per key to make one archive readable by a key in each region, with no key shared.
 
+### Moving existing files to a hybrid key
+
+An envelope's recipients are part of its authenticated header, so moving a file to a hybrid key means decrypting it and encrypting it again:
+
+```bash
+npx kxco-vault keygen --algorithm ml-kem-1024-p384 --out archive-hybrid.kxco
+RECIPIENT=$(npx kxco-vault recipient archive-hybrid.kxco)   # starts kxcoh1
+npx kxco-vault decrypt ledger-2019.csv.kxco --identity archive.kxco --out ledger-2019.csv
+npx kxco-vault encrypt ledger-2019.csv --recipient "$RECIPIENT" --out ledger-2019.csv.kxco
+npx kxco-vault inspect ledger-2019.csv.kxco
+```
+
+```text
+version:    KXCO-VAULT/1.0
+algorithm:  ml-kem-1024-p384+aes-256-gcm
+recipients: 1
+```
+
+The plaintext is on disk between the second and third commands, so run them where you would open the file anyway and delete it afterwards. Every recipient of a hybrid envelope needs a hybrid key: one ML-KEM-only recipient could open the envelope without the hybrid, so `encrypt` refuses the mix and names those recipients. Reading a hybrid envelope, or encrypting to a `kxcoh1` string, needs kxco-pq-vault 2.1.0 or later; 2.0.1 refuses both with an error rather than misreading them.
+
 ### Library
 
 ```js
 import { readFileSync, writeFileSync } from 'node:fs'
-import { mlKem, mlKem1024 } from 'kxco-post-quantum'
+import { mlKem, mlKem1024, mlKem1024P384 } from 'kxco-post-quantum'
 import {
   encodePublicKey, decodePublicKey,
   generateDek, generateNonce, computeKid,
@@ -108,17 +129,18 @@ import {
 
 // --- ENCRYPT ---
 
-// Recipient's public key: from their identity file, or
-// decodePublicKey('kxco1...') for a recipient string they shared. Its length
-// gives its set: 1568 bytes is ML-KEM-1024, what keygen makes; 1184 is ML-KEM-768.
+// Recipient's public key: from their identity file, or decodePublicKey('kxco1...')
+// or decodePublicKey('kxcoh1...') for a recipient string they shared. Its length
+// gives its type: 1568 bytes is ML-KEM-1024, what keygen makes; 1184 is ML-KEM-768;
+// 1665 is the MLKEM1024-P384 hybrid.
 const recipientPubkey = resolveRecipient('@alice.kxco')
-const kem = recipientPubkey.length === 1568 ? mlKem1024 : mlKem
+const kem = { 1568: mlKem1024, 1184: mlKem, 1665: mlKem1024P384 }[recipientPubkey.length]
 
 const dek     = generateDek()    // 32-byte random data encryption key
 const nonce   = generateNonce()  // 12-byte random GCM nonce
 const created = new Date().toISOString().replace(/\.\d+Z$/, 'Z')
 
-// Encapsulate: produces an ML-KEM ciphertext and a shared secret
+// Encapsulate: produces a KEM ciphertext and a shared secret
 const { ciphertext: mlKemCt, sharedSecret: ss } = kem.encapsulate(recipientPubkey)
 const kid        = computeKid(recipientPubkey)
 const wrappedDek = wrapDek(Buffer.from(ss), kid, dek)
@@ -141,7 +163,7 @@ writeFileSync('report.pdf.kxco', Buffer.concat([canonicalHeader, separator, payl
 // --- DECRYPT ---
 
 const { publicKey, secretKey, algorithm } = readIdentity('alice.kxco')
-const myKem = algorithm === 'ml-kem-1024' ? mlKem1024 : mlKem
+const myKem = { 'ml-kem-1024': mlKem1024, 'ml-kem-768': mlKem, 'ml-kem-1024-p384': mlKem1024P384 }[algorithm]
 const myKid = computeKid(publicKey)
 
 const buf = readFileSync('report.pdf.kxco')
@@ -185,11 +207,11 @@ All exports are named. Import what you need from `kxco-pq-vault`.
 
 #### `encodePublicKey(pubkeyBytes: Buffer): string`
 
-Encodes a 1568-byte ML-KEM-1024 or 1184-byte ML-KEM-768 public key as a `kxco1...` bech32m string suitable for sharing as a recipient identifier. The two sets share the prefix; the decoded length says which one a key is.
+Encodes a public key as a bech32m string suitable for sharing as a recipient identifier: a 1568-byte ML-KEM-1024 or 1184-byte ML-KEM-768 key as `kxco1...`, a 1665-byte MLKEM1024-P384 hybrid key as `kxcoh1...`. The two ML-KEM sets share their prefix, and the decoded length says which one a key is.
 
 #### `decodePublicKey(str: string): Buffer`
 
-Decodes a `kxco1...` bech32m string back to raw public key bytes. Throws `KxcoVaultError` if the string is malformed or decodes to neither 1568 (ML-KEM-1024) nor 1184 (ML-KEM-768) bytes.
+Decodes a `kxco1...` or `kxcoh1...` bech32m string back to raw public key bytes. Throws `KxcoVaultError` if the string is malformed, if a `kxco1...` string decodes to neither 1568 (ML-KEM-1024) nor 1184 (ML-KEM-768) bytes, or if a `kxcoh1...` string decodes to anything but 1665 bytes. The prefix is inside the checksum, so a string with its prefix changed fails to decode.
 
 ### Crypto primitives
 
@@ -207,7 +229,7 @@ Returns the first 8 bytes of `SHA-256(pubkey)` as a 16-character lowercase hex s
 
 #### `wrapDek(ss: Buffer, kid: string, dek: Buffer): Buffer`
 
-Wraps a 32-byte DEK using an ML-KEM shared secret (`ss`) as an AES-256-GCM key. `kid` is used as additional authenticated data for domain separation. Returns 48 bytes (32-byte ciphertext + 16-byte auth tag).
+Wraps a 32-byte DEK using a KEM shared secret (`ss`) as an AES-256-GCM key. `kid` is used as additional authenticated data for domain separation. Returns 48 bytes (32-byte ciphertext + 16-byte auth tag).
 
 #### `unwrapDek(ss: Buffer, kid: string, wrappedDek: Buffer): Buffer`
 
@@ -225,7 +247,7 @@ Decrypts a payload produced by `encryptPayload`. Throws `KxcoVaultError` if auth
 
 #### `serializeHeader({ recipients, nonce, created, algorithm? }): string`
 
-Produces the canonical plain-text header for an envelope. `recipients` is an array of `{ kid, encapsulatedKey, wrappedDek }` (all hex strings). `nonce` and `created` are hex and ISO 8601 strings respectively. `algorithm` is optional: the length of the encapsulated keys decides it, 1568 bytes giving `'ml-kem-1024+aes-256-gcm'` and 1088 giving `'ml-kem-768+aes-256-gcm'`. The header is the AES-GCM additional data, so an algorithm line that named the wrong set could never be corrected once a payload was sealed under it. A passed `algorithm` that disagrees with the keys, recipients that mix the two sets, and an encapsulated key of any other length all throw `KxcoVaultError`.
+Produces the canonical plain-text header for an envelope. `recipients` is an array of `{ kid, encapsulatedKey, wrappedDek }` (all hex strings). `nonce` and `created` are hex and ISO 8601 strings respectively. `algorithm` is optional, because the length of the encapsulated keys decides it. 1568 bytes gives `'ml-kem-1024+aes-256-gcm'`, 1088 gives `'ml-kem-768+aes-256-gcm'` and 1665 gives `'ml-kem-1024-p384+aes-256-gcm'`. The header is the AES-GCM additional data, so an algorithm line that named the wrong set could never be corrected once a payload was sealed under it. A passed `algorithm` that disagrees with the keys, recipients that mix key types, and an encapsulated key of any other length all throw `KxcoVaultError`.
 
 #### `parseEnvelope(buf: Buffer): { header, canonicalHeader, ciphertext }`
 
@@ -233,18 +255,18 @@ Splits an envelope buffer, the bytes of a `.kxco` file, into its parsed header o
 
 #### `parseHeaderText(text: string): object`
 
-Parses just the text portion of a header (without the binary ciphertext). Useful for inspection without decryption. Each `encapsulated_key` is checked against the length its algorithm line fixes: 1568 bytes for ML-KEM-1024, 1088 for ML-KEM-768.
+Parses just the text portion of a header (without the binary ciphertext). Useful for inspection without decryption. Each `encapsulated_key` is checked against the length its algorithm line fixes: 1568 bytes for ML-KEM-1024, 1088 for ML-KEM-768, 1665 for MLKEM1024-P384. An algorithm line it does not know throws, and says a newer kxco-pq-vault may be needed.
 
 ### Identity and recipient helpers
 
-#### `readIdentity(path: string): { publicKey: Buffer, secretKey: Buffer, algorithm: 'ml-kem-1024' | 'ml-kem-768' }`
+#### `readIdentity(path: string): { publicKey: Buffer, secretKey: Buffer, algorithm: 'ml-kem-1024' | 'ml-kem-768' | 'ml-kem-1024-p384' }`
 
-Reads an identity file such as `keypair.kxco` and returns the parsed public and secret key buffers and the parameter set, which the public key's length decides. Throws `KxcoVaultError` if the file is missing, malformed, contains a key of the wrong length, or names the other set on its `algorithm:` line. A file with no `algorithm:` line is read by its key alone.
+Reads an identity file such as `keypair.kxco` and returns the parsed public and secret key buffers and the key type, which the public key decides. Throws `KxcoVaultError` if the file is missing, malformed, contains a key of the wrong length, or names another type on its `algorithm:` line. A file with no `algorithm:` line is read by its key alone. A hybrid secret key is the 32-byte seed: the public key is derived from it again, and a mismatch throws.
 
 #### `resolveRecipient(str: string): Buffer`
 
 Resolves a recipient string to raw public key bytes. Accepts:
-- A `kxco1...` bech32m string
+- A `kxco1...` or `kxcoh1...` bech32m string
 - `@/path/to/keypair.kxco`, which reads the public key from an identity file
 
 ### Error class
@@ -261,9 +283,10 @@ All errors thrown by this library use `KxcoVaultError` (extends `Error`, `name =
 kxco-vault keygen --out <keypair.kxco>
 kxco-vault keygen --out <keypair.kxco> --master <hex> --label <string>
 kxco-vault keygen --out <keypair.kxco> --algorithm ml-kem-768
+kxco-vault keygen --out <keypair.kxco> --algorithm ml-kem-1024-p384
 ```
 
-Generates an ML-KEM-1024 keypair, or an ML-KEM-768 one with `--algorithm ml-kem-768`, and writes it to an identity file. With `--master` and `--label`, derivation is deterministic: the same inputs and the same `--algorithm` always produce the same keypair. To re-derive a key made before 2.0.0, pass `--algorithm ml-kem-768`: without it, `--master` now derives an ML-KEM-1024 key, and keygen says so in one line on stderr.
+Generates an ML-KEM-1024 keypair, an ML-KEM-768 one with `--algorithm ml-kem-768`, or an MLKEM1024-P384 hybrid one with `--algorithm ml-kem-1024-p384`, and writes it to an identity file. With `--master` and `--label`, derivation is deterministic: the same inputs and the same `--algorithm` always produce the same keypair. To re-derive a key made before 2.0.0, pass `--algorithm ml-kem-768`: without it, `--master` now derives an ML-KEM-1024 key, and keygen says so in one line on stderr. A hybrid key derives under its own string, `kxco-vault/master/ml-kem-1024-p384/v1/` followed by the label, so it never shares seed bytes with an ML-KEM-1024 key from the same master and label.
 
 ### `recipient`
 
@@ -271,15 +294,15 @@ Generates an ML-KEM-1024 keypair, or an ML-KEM-768 one with `--algorithm ml-kem-
 kxco-vault recipient <keypair.kxco>
 ```
 
-Prints the `kxco1...` recipient string from an identity file.
+Prints the recipient string from an identity file: `kxco1...` for an ML-KEM key, `kxcoh1...` for a hybrid one.
 
 ### `encrypt`
 
 ```sh
-kxco-vault encrypt <file> --recipient <kxco1...|@keyfile> [--recipient ...] [--out <file.kxco>]
+kxco-vault encrypt <file> --recipient <kxco1...|kxcoh1...|@keyfile> [--recipient ...] [--out <file.kxco>]
 ```
 
-Encrypts a file for one or more recipients. Multiple `--recipient` flags produce a multi-recipient envelope; each recipient can independently decrypt the same plaintext. The recipients' keys decide the algorithm line: ML-KEM-1024 keys give `ml-kem-1024+aes-256-gcm`, ML-KEM-768 keys give `ml-kem-768+aes-256-gcm`. An envelope names one parameter set, so recipients from both sets are refused; encrypt once for each.
+Encrypts a file for one or more recipients. Multiple `--recipient` flags produce a multi-recipient envelope; each recipient can independently decrypt the same plaintext. The recipients' keys decide the algorithm line: ML-KEM-1024 keys give `ml-kem-1024+aes-256-gcm`, ML-KEM-768 keys give `ml-kem-768+aes-256-gcm` and hybrid keys give `ml-kem-1024-p384+aes-256-gcm`. An envelope names one key type, so recipients of different types are refused; encrypt once for each. A hybrid envelope with ML-KEM recipients is refused with their names, because any one of them could open it without the hybrid.
 
 ### `decrypt`
 
@@ -287,7 +310,7 @@ Encrypts a file for one or more recipients. Multiple `--recipient` flags produce
 kxco-vault decrypt <file.kxco> --identity <keypair.kxco> [--out <file>]
 ```
 
-Decrypts an envelope. Fails cleanly if the identity is not a recipient, if its key is of the other parameter set from the one the envelope names, or if the envelope has been tampered with.
+Decrypts an envelope. Fails cleanly if the identity is not a recipient, if its key is of a different type from the one the envelope names, or if the envelope has been tampered with.
 
 ### `inspect`
 
@@ -306,7 +329,7 @@ KXCO-VAULT/1.0
 algorithm: ml-kem-1024+aes-256-gcm
 recipients: 1
 recipient[0].kid: <16 hex chars>
-recipient[0].encapsulated_key: <hex: 1568-byte ML-KEM-1024 ciphertext, or 1088 bytes under ml-kem-768+aes-256-gcm>
+recipient[0].encapsulated_key: <hex: 1568-byte ML-KEM-1024 ciphertext; 1088 bytes under ml-kem-768+aes-256-gcm, 1665 under ml-kem-1024-p384+aes-256-gcm>
 recipient[0].wrapped_dek: <hex: 48 bytes>
 nonce: <hex: 12 bytes>
 created: 2026-05-28T00:00:00Z
@@ -318,13 +341,14 @@ The entire header is used as GCM additional authenticated data. Modifying any fi
 
 ## Crypto design
 
-- **ML-KEM-1024** (NIST FIPS 203), the default. New keys made with kxco-pq-vault use ML-KEM-1024 (FIPS 203, Category 5); ML-KEM-768 keys made earlier keep decrypting. Pure post-quantum, with no classical fallback by design, so an envelope is never downgraded to something a quantum adversary can open.
+- **ML-KEM-1024** (NIST FIPS 203), the default. New keys made with kxco-pq-vault use ML-KEM-1024 (FIPS 203, Category 5); ML-KEM-768 keys made earlier keep decrypting. An ML-KEM-1024 envelope has no classical step, and no envelope is ever downgraded to something a quantum adversary can open.
 - **ML-KEM-768** (NIST FIPS 203): Security Category 3, equivalent to AES-192. Chosen by the recipient's key (`keygen --algorithm ml-kem-768`, or any key made by 1.3.0 or earlier without `--algorithm`), named on the envelope's algorithm line as `ml-kem-768+aes-256-gcm`, and otherwise the same construction. Identities and envelopes written by earlier versions open exactly as before.
+- **MLKEM1024-P384**, opt in from 2.1.0: ML-KEM-1024 and ECDH over P-384, combined with SHA3-256 as draft-irtf-cfrg-concrete-hybrid-kems-04, section 4.3, defines. The algorithm line `ml-kem-1024-p384+aes-256-gcm` means draft -04, and any change to the construction will get a new line. It protects an envelope if ML-KEM-1024 falls to a classical attack or an implementation flaw, as long as P-384 holds. It does not protect against a quantum computer that breaks ML-KEM-1024, because that machine also breaks P-384. It runs in JavaScript on every runtime, because OpenSSL has no MLKEM1024-P384. It costs 18 to 36 milliseconds per recipient to seal or open, against under 1 millisecond for ML-KEM-1024 on the OpenSSL backend (three runs of `node scripts/bench-recipients.mjs` on Node 26.1.0, 7 December 2026).
 - **AES-256-GCM**: AEAD symmetric encryption of the payload.
-- **DEK wrapping**: a random 32-byte data encryption key is generated per envelope. Each recipient's ML-KEM shared secret wraps the DEK independently. All recipients decrypt the same plaintext.
+- **DEK wrapping**: a random 32-byte data encryption key is generated per envelope. Each recipient's shared secret wraps the DEK independently. All recipients decrypt the same plaintext.
 - **Header integrity**: the full canonical header is bound as GCM additional authenticated data, linking header and ciphertext together.
 
-Key encapsulation runs through [`kxco-post-quantum`](https://www.npmjs.com/package/kxco-post-quantum), on the OpenSSL 3.5 primitives where the runtime provides them and on [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum) elsewhere.
+Key encapsulation runs through [`kxco-post-quantum`](https://www.npmjs.com/package/kxco-post-quantum), on the OpenSSL 3.5 primitives where the runtime provides them and on [`@noble/post-quantum`](https://github.com/paulmillr/noble-post-quantum) elsewhere. The hybrid always runs on `@noble/post-quantum`. No part of this package makes a constant-time claim; see [SECURITY.md](./SECURITY.md).
 
 ## The KXCO post-quantum family
 
@@ -365,7 +389,7 @@ above it.
 
 ## Security
 
-**ML-KEM-1024** by default, and **ML-KEM-768** for keys made with it (both NIST FIPS 203), via [`kxco-post-quantum`](https://www.npmjs.com/package/kxco-post-quantum), running on the OpenSSL 3.5 primitives where the runtime provides them, with AES-256-GCM from Node's own `crypto`. No custom primitives.
+**ML-KEM-1024** by default, **ML-KEM-768** for keys made with it (both NIST FIPS 203), and the **MLKEM1024-P384** hybrid for keys made with it, via [`kxco-post-quantum`](https://www.npmjs.com/package/kxco-post-quantum), running on the OpenSSL 3.5 primitives where the runtime provides them, with AES-256-GCM from Node's own `crypto`. No custom primitives.
 
 Evidenced, and reproducible on your own machine:
 
