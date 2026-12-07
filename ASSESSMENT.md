@@ -32,8 +32,7 @@ What it adds is cover against a classical break of ML-KEM-1024, or a flaw in an
 ML-KEM implementation, for files that must stay secret for years. It does not
 protect against a quantum computer that breaks ML-KEM-1024, because that machine
 also breaks P-384. ML-KEM-1024 stays the default, because the hybrid runs in
-JavaScript and costs more per recipient, and because a buyer working to CNSA 2.0
-may require ML-KEM-1024 alone.
+JavaScript and costs more per recipient.
 
 **Multi-recipient by construction.** A random 32-byte data encryption key per
 envelope, wrapped independently to each recipient's shared secret. Every
