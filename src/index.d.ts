@@ -3,23 +3,32 @@
 // ── Key encoding ──────────────────────────────────────────────────────────────
 
 /**
- * The ML-KEM parameter sets a vault key can be. New keys default to ML-KEM-1024;
- * ML-KEM-768 keys made earlier keep decrypting.
+ * The key types a vault key can be. New keys default to ML-KEM-1024;
+ * ML-KEM-768 keys made earlier keep decrypting. 'ml-kem-1024-p384' is the
+ * MLKEM1024-P384 hybrid (ML-KEM-1024 with P-384), opt in from 2.1.0: it holds
+ * if either half holds against a classical attacker, and against a quantum
+ * attacker it rests on ML-KEM-1024 alone.
  */
-export type VaultKem = 'ml-kem-1024' | 'ml-kem-768'
+export type VaultKem = 'ml-kem-1024' | 'ml-kem-768' | 'ml-kem-1024-p384'
 
-/** The algorithm line an envelope can carry, one per parameter set. */
-export type VaultAlgorithm = 'ml-kem-1024+aes-256-gcm' | 'ml-kem-768+aes-256-gcm'
+/** The algorithm line an envelope can carry, one per key type. */
+export type VaultAlgorithm =
+  | 'ml-kem-1024+aes-256-gcm'
+  | 'ml-kem-768+aes-256-gcm'
+  | 'ml-kem-1024-p384+aes-256-gcm'
 
 /**
- * Encode an ML-KEM-1024 (1568-byte) or ML-KEM-768 (1184-byte) public key as a
- * `kxco1…` bech32m recipient string.
+ * Encode a public key as a bech32m recipient string: `kxco1…` for an
+ * ML-KEM-1024 (1568-byte) or ML-KEM-768 (1184-byte) key, `kxcoh1…` for an
+ * MLKEM1024-P384 hybrid (1665-byte) key.
  */
 export function encodePublicKey(pubkeyBytes: Uint8Array | Buffer): string
 
 /**
- * Decode a `kxco1…` bech32m string back to raw public key bytes: 1568 for
- * ML-KEM-1024, 1184 for ML-KEM-768. Any other length throws.
+ * Decode a recipient string back to raw public key bytes: a `kxco1…` string to
+ * 1568 bytes (ML-KEM-1024) or 1184 (ML-KEM-768), a `kxcoh1…` string to 1665
+ * (MLKEM1024-P384). Any other length, or a key that does not match its prefix,
+ * throws.
  */
 export function decodePublicKey(str: string): Uint8Array
 
@@ -28,7 +37,7 @@ export function decodePublicKey(str: string): Uint8Array
 export interface RecipientEntry {
   /** 16 hex chars — first 8 bytes of SHA-256(pubkey) */
   kid:             string
-  /** hex: the ML-KEM ciphertext, 1568 bytes for ML-KEM-1024 or 1088 for ML-KEM-768 */
+  /** hex: the KEM ciphertext, 1568 bytes for ML-KEM-1024, 1088 for ML-KEM-768, 1665 for MLKEM1024-P384 */
   encapsulatedKey: string
   /** hex — AES-256-GCM(ss, nonce=0, ad=kid).encrypt(dek) */
   wrappedDek:      string
@@ -41,8 +50,9 @@ export interface EnvelopeHeader {
   created: string  // ISO 8601
   /**
    * The envelope's algorithm line. Optional when serialising, where the
-   * encapsulated keys decide it: 1568 bytes gives 'ml-kem-1024+aes-256-gcm' and
-   * 1088 gives 'ml-kem-768+aes-256-gcm'. Always present on a parsed header.
+   * encapsulated keys decide it: 1568 bytes gives 'ml-kem-1024+aes-256-gcm',
+   * 1088 gives 'ml-kem-768+aes-256-gcm' and 1665 gives
+   * 'ml-kem-1024-p384+aes-256-gcm'. Always present on a parsed header.
    */
   algorithm?: VaultAlgorithm
 }
@@ -55,8 +65,8 @@ export interface ParsedEnvelope {
 /**
  * Serialise an envelope header to the canonical KXCO-VAULT text format. Throws
  * KxcoVaultError if a passed `algorithm` disagrees with the encapsulated keys,
- * if the recipients mix ML-KEM-1024 and ML-KEM-768 keys, or if an encapsulated
- * key is neither 1568 nor 1088 bytes.
+ * if the recipients mix key types, or if an encapsulated key is not 1568, 1088
+ * or 1665 bytes.
  */
 export function serializeHeader(header: EnvelopeHeader): string
 
@@ -77,14 +87,14 @@ export function generateNonce(): Buffer
 /** Compute the 16-hex-char key identifier from a public key. */
 export function computeKid(pubkeyBytes: Uint8Array | Buffer): string
 
-/** Wrap a DEK for a recipient using their ML-KEM shared secret + kid as AD. */
+/** Wrap a DEK for a recipient using their KEM shared secret + kid as AD. */
 export function wrapDek(
   ss:  Uint8Array | Buffer,
   kid: string,
   dek: Uint8Array | Buffer,
 ): Buffer
 
-/** Unwrap a DEK given the ML-KEM shared secret and kid. */
+/** Unwrap a DEK given the KEM shared secret and kid. */
 export function unwrapDek(
   ss:         Uint8Array | Buffer,
   kid:        string,
@@ -111,12 +121,14 @@ export function decryptPayload(
 
 /**
  * Resolve a recipient argument to raw public key bytes.
- * Accepts a `kxco1…` bech32m string or `@/path/to/keypair.kxco`.
+ * Accepts a `kxco1…` or `kxcoh1…` bech32m string, or `@/path/to/keypair.kxco`.
  */
 export function resolveRecipient(str: string): Uint8Array
 
 /**
- * Read a `.kxco` identity file and return its public and secret key bytes.
+ * Read a `.kxco` identity file and return its public and secret key bytes. A
+ * hybrid secret key is the 32-byte seed; its public key is derived from it
+ * again and a mismatch throws.
  */
 export function readIdentity(path: string): { publicKey: Uint8Array; secretKey: Uint8Array; algorithm: VaultKem }
 

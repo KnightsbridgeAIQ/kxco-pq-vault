@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.1.0 (2026-12-07)
+
+**An MLKEM1024-P384 hybrid key type, opt in.** `kxco-vault keygen --algorithm ml-kem-1024-p384` makes a key that pairs ML-KEM-1024 with P-384 through the combiner of draft-irtf-cfrg-concrete-hybrid-kems-04, from `kxco-post-quantum` 1.14.0. An envelope sealed to it stays closed if ML-KEM-1024 falls to a classical attack or an implementation flaw, as long as P-384 holds. It does not protect against a quantum computer that breaks ML-KEM-1024, because that machine also breaks P-384.
+
+**What does not change**
+
+- ML-KEM-1024 stays the default.
+- Every 1.x and 2.0.x envelope and identity decrypts, and `keygen --master` derives ML-KEM keys exactly as before.
+
+**Detail**
+
+- Hybrid recipient strings start `kxcoh1`. The prefix is inside the bech32m checksum, and a decoded key must agree with its prefix. Hybrid envelopes carry the algorithm line `ml-kem-1024-p384+aes-256-gcm`, and each recipient's encapsulated key is 1665 bytes.
+- A hybrid identity file holds the 32-byte seed. `readIdentity` derives the public key from it again and refuses a mismatch.
+- `keygen --master` derives a hybrid key under its own string, `kxco-vault/master/ml-kem-1024-p384/v1/` followed by the label, so it never shares seed bytes with an ML-KEM-1024 key from the same master and label.
+- `encrypt` refuses hybrid and ML-KEM recipients in one envelope, because any ML-KEM recipient could open it without the hybrid. The error names those recipients and the two ways forward.
+- `decrypt` reports an encapsulated key whose P-384 half is not a point on the curve as an authentication failure.
+- An algorithm line this version does not know now says a newer kxco-pq-vault may be needed. `test/hybrid.test.js` checks against the released 2.0.1 that it refuses a hybrid recipient string (`invalid recipient prefix`) and a hybrid envelope (`unsupported algorithm`).
+- The hybrid runs in JavaScript on every runtime, because OpenSSL has no MLKEM1024-P384. `scripts/bench-recipients.mjs` measures its cost per recipient against the ML-KEM sets.
+- The README gains "Moving existing files to a hybrid key". SECURITY.md lists 2.1.x as the supported line.
+- `kxco-post-quantum` dependency floor moves from `^1.13.0` to `^1.14.0`.
+
 ## 2.0.1 (2026-10-29)
 
 Dependencies. No source file changed and the API is the same.

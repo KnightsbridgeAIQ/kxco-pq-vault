@@ -5,9 +5,9 @@ const SEPARATOR = '--- BEGIN CIPHERTEXT ---\n'
 const VERSION = 'KXCO-VAULT/1.0'
 
 // Field sizes, in bytes, as the README's envelope format gives them. The
-// encapsulated key is the ML-KEM ciphertext, so its size comes from the
+// encapsulated key is the KEM ciphertext, so its size comes from the
 // parameter set the algorithm line names: 1088 for ML-KEM-768, 1568 for
-// ML-KEM-1024.
+// ML-KEM-1024, 1665 for the MLKEM1024-P384 hybrid.
 const KID_BYTES = 8
 const WRAPPED_DEK_BYTES = 48        // 32-byte DEK + 16-byte GCM tag
 const NONCE_BYTES = 12
@@ -21,8 +21,9 @@ function kemForEncapsulatedKeys(recipients) {
     const name = Object.keys(KEMS).find((k) => KEMS[k].ciphertextBytes === bytes)
     if (!name) {
       throw new KxcoVaultError(
-        `serializeHeader: an encapsulated key must be ${KEMS['ml-kem-768'].ciphertextBytes} (ML-KEM-768) ` +
-        `or ${KEMS['ml-kem-1024'].ciphertextBytes} (ML-KEM-1024) bytes, got ${bytes}`,
+        `serializeHeader: an encapsulated key must be ${KEMS['ml-kem-768'].ciphertextBytes} (ML-KEM-768), ` +
+        `${KEMS['ml-kem-1024'].ciphertextBytes} (ML-KEM-1024) or ` +
+        `${KEMS['ml-kem-1024-p384'].ciphertextBytes} (MLKEM1024-P384) bytes, got ${bytes}`,
       )
     }
     return name
@@ -30,7 +31,8 @@ function kemForEncapsulatedKeys(recipients) {
   if (sets.size === 0) throw new KxcoVaultError('serializeHeader: an envelope needs at least one recipient')
   if (sets.size > 1) {
     throw new KxcoVaultError(
-      'serializeHeader: recipients mix ML-KEM-768 and ML-KEM-1024 encapsulated keys; an envelope uses one parameter set',
+      `serializeHeader: recipients mix ${Object.keys(KEMS).filter((k) => sets.has(k)).map((k) => KEMS[k].label).join(' and ')} ` +
+      'encapsulated keys; an envelope uses one parameter set',
     )
   }
   return [...sets][0]

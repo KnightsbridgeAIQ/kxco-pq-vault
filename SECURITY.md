@@ -20,8 +20,8 @@ extortion, data sale, or public disclosure ahead of the window below.
 
 ## Scope
 In scope:
-- Cryptographic correctness of the envelope construction (ML-KEM-1024 and ML-KEM-768 key
-  encapsulation, AES-GCM content encryption, and how the two are bound)
+- Cryptographic correctness of the envelope construction (ML-KEM-1024, ML-KEM-768 and
+  MLKEM1024-P384 key encapsulation, AES-GCM content encryption, and how the two are bound)
 - Multi-recipient handling: whether one recipient can recover another
   recipient's key material, or alter the recipient set undetected
 - Whether a modified ciphertext, header or recipient block is detected on
@@ -30,7 +30,7 @@ In scope:
 - Key material handling in the CLI: argument, environment and file paths
 
 Out of scope (report upstream to <https://github.com/paulmillr/noble-post-quantum>):
-- Bugs in the underlying ML-KEM-1024 and ML-KEM-768 primitives
+- Bugs in the underlying ML-KEM-1024, ML-KEM-768 and MLKEM1024-P384 primitives
 
 Out of scope (report upstream to <https://github.com/paulmillr/scure-base>):
 - Bugs in the underlying Bech32m implementation
@@ -42,6 +42,9 @@ guarantee constant-time execution of cryptographic primitives. JIT compilation
 changes emitted machine code based on observed values, engines switch numeric
 representations dynamically, and garbage collection timing correlates with
 allocation. None of this is controllable from library code.
+
+The MLKEM1024-P384 hybrid runs in JavaScript on every runtime, including where
+ML-KEM itself runs on the OpenSSL backend, so the same applies to it.
 
 Constant-time *comparison* of authentication tags is achievable and is used.
 The distinction matters: if your threat model includes local timing or power
@@ -56,10 +59,10 @@ plaintext before encryption.
 
 | Version | Supported |
 |---|---|
-| 2.0.x | yes |
-| < 2.0 | no |
+| 2.1.x | yes |
+| < 2.1 | no |
 
-Every envelope and identity made by a 1.x release decrypts with 2.0.x, so moving to 2.0.x loses nothing.
+Every envelope and identity made by a 1.x or 2.0.x release decrypts with 2.1.x, so moving to 2.1.x loses nothing.
 
 ## Disclosure window
 We ask for **90 days** before public disclosure, or until a fix ships if
