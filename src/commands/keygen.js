@@ -7,11 +7,20 @@ import { KEMS, DEFAULT_KEM } from '../kem.js'
 const FLAGS = new Set(['out', 'master', 'label', 'algorithm'])
 
 // The info string random keygen derives under. ML-KEM-768 keeps the one it has
-// always used; ML-KEM-1024 gets its own.
+// always used; ML-KEM-1024 and the hybrid get their own.
 const RANDOM_INFO = {
   'ml-kem-768': 'kxco-vault/keygen/v1',
   'ml-kem-1024': 'kxco-vault/keygen/ml-kem-1024/v1',
+  'ml-kem-1024-p384': 'kxco-vault/keygen/ml-kem-1024-p384/v1',
 }
+
+// With --master, the ML-KEM sets derive under the label itself, as they always
+// have, so their keys re-derive exactly as before. The hybrid derives under its
+// own string with the label inside it. Without that, the same master and label
+// would give the hybrid's 32-byte seed as the first 32 bytes of the
+// ML-KEM-1024 seed, because HKDF output of one length is a prefix of a longer one.
+const HYBRID_MASTER_INFO = 'kxco-vault/master/ml-kem-1024-p384/v1/'
+const masterInfo = (algorithm, label) => (KEMS[algorithm].hybrid ? HYBRID_MASTER_INFO + label : label)
 
 // Before 2.0.0, --master without --algorithm derived an ML-KEM-768 key; from
 // 2.0.0 the same inputs derive an ML-KEM-1024 one. The notice goes to stderr,
@@ -49,7 +58,7 @@ function parseFlags(args) {
 export async function keygen(args) {
   if (args.includes('--help') || args.includes('-h')) {
     process.stdout.write(
-      `usage: kxco-vault keygen --out <keypair.kxco> [--master <hex> --label <string>] [--algorithm ml-kem-1024|ml-kem-768]\n`,
+      `usage: kxco-vault keygen --out <keypair.kxco> [--master <hex> --label <string>] [--algorithm ml-kem-1024|ml-kem-768|ml-kem-1024-p384]\n`,
     )
     return 0
   }
@@ -58,7 +67,7 @@ export async function keygen(args) {
   if (!flags.out) throw new KxcoVaultError('keygen: --out is required')
   const algorithm = flags.algorithm ?? DEFAULT_KEM
   if (!Object.hasOwn(KEMS, algorithm)) {
-    throw new KxcoVaultError(`keygen: --algorithm must be ml-kem-768 or ml-kem-1024, got ${algorithm}`)
+    throw new KxcoVaultError(`keygen: --algorithm must be ml-kem-1024, ml-kem-768 or ml-kem-1024-p384, got ${algorithm}`)
   }
   const kem = KEMS[algorithm].module
 
@@ -72,11 +81,11 @@ export async function keygen(args) {
     }
     if (flags.algorithm === undefined) process.stderr.write(MASTER_DEFAULT_NOTICE)
     const masterBytes = Buffer.from(flags.master, 'hex')
-    const result = kem.keypairFromMaster(masterBytes, flags.label)
+    const result = kem.keypairFromMaster(masterBytes, masterInfo(algorithm, flags.label))
     publicKey = result.publicKey
     secretKey = result.secretKey
   } else {
-    // Random keygen: generate 32-byte random master, derive 64-byte seed
+    // Random keygen: generate 32-byte random master, derive the key's seed
     const randomMaster = randomBytes(32)
     const result = kem.keypairFromMaster(randomMaster, RANDOM_INFO[algorithm])
     publicKey = result.publicKey

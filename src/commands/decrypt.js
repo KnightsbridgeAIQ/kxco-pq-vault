@@ -69,6 +69,12 @@ export async function decrypt(args) {
   try {
     ss = Buffer.from(KEMS[algorithm].module.decapsulate(mlKemCt, secretKey))
   } catch {
+    // A hybrid identity was checked against its public key when it was read,
+    // so a refusal here is the envelope's: the P-384 half of its encapsulated
+    // key is not a point on the curve.
+    if (KEMS[algorithm].hybrid) {
+      throw new KxcoVaultError('authentication failed: the encapsulated key is not valid')
+    }
     // ML-KEM checks the public key the secret key carries against its stored
     // hash, so a damaged identity file is refused here.
     throw new KxcoVaultError(`identity secret key is damaged: ${identityPath}`)

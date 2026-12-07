@@ -7,6 +7,7 @@
 //
 //   npm ci
 //   node test/fixtures/make-vault-fixtures.mjs 1.0.8 1.1.8 1.2.0
+//   node test/fixtures/make-vault-fixtures.mjs 2.0.1
 //
 // Each fixture holds a random identity and an envelope sealed to it, and the
 // identity `keygen --master --label` derives from a fixed public test master.
@@ -50,10 +51,13 @@ for (const version of versions) {
   if (master.length !== 32) throw new Error(`test master for ${version} is ${master.length} bytes, not 32`)
   const label = 'fixture'
 
-  // ML-KEM-768 is each 1.x release's default; ML-KEM-1024 exists from 1.2.0.
-  const sets = compareVersions(version, '1.2.0') >= 0 ? [null, 'ml-kem-1024'] : [null]
+  // ML-KEM-768 is each 1.x release's default; ML-KEM-1024 exists from 1.2.0 and
+  // is the default from 2.0.0, where ML-KEM-768 is asked for by name.
+  const v2 = compareVersions(version, '2.0.0') >= 0
+  const defaultKem = v2 ? 'ml-kem-1024' : 'ml-kem-768'
+  const sets = v2 ? [null, 'ml-kem-768'] : compareVersions(version, '1.2.0') >= 0 ? [null, 'ml-kem-1024'] : [null]
   for (const set of sets) {
-    const kem = set ?? 'ml-kem-768'
+    const kem = set ?? defaultKem
     const algorithmArgs = set ? ['--algorithm', set] : []
     const dir = mkdtempSync(join(tmpdir(), `kxco-vault-${version}-`))
     try {
@@ -72,6 +76,8 @@ for (const version of versions) {
       writeFileSync(plain, plaintext)
 
       vault('keygen', '--out', identity, ...algorithmArgs)
+      // From 2.0.0, --master without --algorithm prints a notice on stderr; it
+      // is the default key that is wanted, so the notice is left to show.
       vault('keygen', '--out', derived, '--master', master.toString('hex'), '--label', label, ...algorithmArgs)
       const identityText = readFileSync(identity, 'utf-8')
       const derivedText = readFileSync(derived, 'utf-8')

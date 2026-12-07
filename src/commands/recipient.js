@@ -16,7 +16,7 @@ export async function recipient(args) {
     throw new KxcoVaultError(`not a kxco-vault identity file: ${keyfile}`)
   }
 
-  const match = content.match(/^public:\s*(kxco1\S+)/m)
+  const match = content.match(/^public:\s*(kxcoh?1\S+)/m)
   if (!match) throw new KxcoVaultError(`identity file missing public key: ${keyfile}`)
 
   // Validate bech32m round-trip
