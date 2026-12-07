@@ -2,6 +2,11 @@
 // through the combiner of draft-irtf-cfrg-concrete-hybrid-kems-04, opt in with
 // keygen --algorithm ml-kem-1024-p384. Every check that passes here has a
 // control beside it that must fail.
+//
+// The combiner itself is tested where it lives, in kxco-post-quantum's
+// test/hybrid-mlkem1024-p384.test.js: the draft's 10 Appendix B.3 vectors, and
+// that neither the ML-KEM-1024 secret nor the P-384 secret alone is the shared
+// secret. This file tests what the vault builds on it.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
