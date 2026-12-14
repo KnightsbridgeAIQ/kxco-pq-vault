@@ -75,7 +75,7 @@
     "node": ">=22.12"
   },
   "dependencies": {
-    "@scure/base": "2.4.0",
+    "@scure/base": "2.5.1",
     "kxco-post-quantum": "^1.14.0"
   },
   "scripts": {
