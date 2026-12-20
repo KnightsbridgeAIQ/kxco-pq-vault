@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.1.1 (2026-12-20)
+
+Dependencies. No source file changed and the API is the same.
+
+- `kxco-post-quantum` dependency floor moves from `^1.14.0` to `^1.15.0`, the current release. It pins `@noble/post-quantum` 0.8.0, and its own `verify` functions still return false on a signature of the wrong length.
+- Development dependency fast-check 4.11.0 to 4.11.1.
+
 ## 2.1.0 (2026-12-07)
 
 **An MLKEM1024-P384 hybrid key type, opt in.** `kxco-vault keygen --algorithm ml-kem-1024-p384` makes a key that pairs ML-KEM-1024 with P-384 through the combiner of draft-irtf-cfrg-concrete-hybrid-kems-04, from `kxco-post-quantum` 1.14.0. An envelope sealed to it stays closed if ML-KEM-1024 falls to a classical attack or an implementation flaw, as long as P-384 holds. It does not protect against a quantum computer that breaks ML-KEM-1024, because that machine also breaks P-384.
