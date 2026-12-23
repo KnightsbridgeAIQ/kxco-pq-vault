@@ -1,6 +1,6 @@
 {
   "name": "kxco-pq-vault",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "Post-quantum file and envelope encryption, like PGP: ML-KEM-1024 (NIST FIPS 203) to one recipient or many, each opening it with their own key, or the MLKEM1024-P384 hybrid, opt in, for files kept for years. AES-256-GCM payloads, bech32m recipient strings, a CLI and a library.",
   "keywords": [
     "post-quantum",
@@ -76,7 +76,7 @@
   },
   "dependencies": {
     "@scure/base": "2.5.1",
-    "kxco-post-quantum": "^1.15.0"
+    "kxco-post-quantum": "^1.16.2"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -89,7 +89,7 @@
     "provenance": true
   },
   "devDependencies": {
-    "fast-check": "4.11.1",
+    "fast-check": "5.0.1",
     "kxco-pq-vault-108": "npm:kxco-pq-vault@1.0.8",
     "kxco-pq-vault-118": "npm:kxco-pq-vault@1.1.8",
     "kxco-pq-vault-120": "npm:kxco-pq-vault@1.2.0",
