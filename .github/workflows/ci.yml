@@ -26,5 +26,6 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: node -c src/cli.js src/bech32.js src/crypto.js src/envelope.js src/errors.js src/util.js src/index.js src/commands/keygen.js src/commands/encrypt.js src/commands/decrypt.js src/commands/recipient.js src/commands/inspect.js
       - run: npm test
