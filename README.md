@@ -9,6 +9,7 @@
 [![Socket](https://socket.dev/api/badge/npm/package/kxco-pq-vault)](https://socket.dev/npm/package/kxco-pq-vault)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue)](./LICENSE)
 [![node](https://img.shields.io/node/v/kxco-pq-vault.svg)](https://nodejs.org)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/18610/badge)](https://www.bestpractices.dev/projects/18610)
 
 Post-quantum file and envelope encryption. Encrypts data to one or more ML-KEM-1024 public keys, like PGP, with post-quantum key encapsulation. The encrypted envelope can only be decrypted by the holder of the matching private key. New keys made with kxco-pq-vault use ML-KEM-1024 (FIPS 203, Category 5); ML-KEM-768 keys made earlier keep decrypting. From 2.1.0 a key can also be the MLKEM1024-P384 hybrid, opt in.
 
