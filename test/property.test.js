@@ -15,7 +15,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 import { bech32m } from '@scure/base'
 import { mlKem } from 'kxco-post-quantum'
 import {
@@ -79,12 +79,12 @@ const payload = fc.oneof(
 const recipientSet = fc.uniqueArray(fc.integer({ min: 0, max: POOL.length - 1 }), { minLength: 1, maxLength: POOL.length - 1 })
 const hex = (bytes) => fc.uint8Array({ minLength: bytes, maxLength: bytes }).map((b) => Buffer.from(b).toString('hex'))
 
-test('the harness fails a property that is false', () => {
-  assert.throws(() => fc.assert(fc.property(fc.integer(), (n) => n + 1 === n), { numRuns: 10 }))
+test('the harness fails a property that is false', async () => {
+  await assert.rejects(fc.assert(fc.property(fc.integer(), (n) => n + 1 === n), { numRuns: 10 }))
 })
 
-test('envelope: every recipient opens any payload with their own key and gets it back byte for byte', () => {
-  fc.assert(fc.property(payload, recipientSet, (plain, picks) => {
+test('envelope: every recipient opens any payload with their own key and gets it back byte for byte', async () => {
+  await fc.assert(fc.property(payload, recipientSet, (plain, picks) => {
     const envelope = seal(plain, picks.map((i) => POOL[i].publicKey))
     // As a Buffer, and as the plain Uint8Array index.d.ts also accepts.
     return picks.every((i) => open(envelope, POOL[i]).equals(Buffer.from(plain)) &&
@@ -92,8 +92,8 @@ test('envelope: every recipient opens any payload with their own key and gets it
   }), RUNS)
 })
 
-test('envelope: a key that was not named cannot open it, even tried against every recipient block', () => {
-  fc.assert(fc.property(payload, recipientSet, (plain, picks) => {
+test('envelope: a key that was not named cannot open it, even tried against every recipient block', async () => {
+  await fc.assert(fc.property(payload, recipientSet, (plain, picks) => {
     const outsider = POOL[[...POOL.keys()].find((i) => !picks.includes(i))]
     const envelope = seal(plain, picks.map((i) => POOL[i].publicKey))
     assert.throws(() => open(envelope, outsider), KxcoVaultError)
@@ -107,8 +107,8 @@ test('envelope: a key that was not named cannot open it, even tried against ever
   }), RUNS)
 })
 
-test('envelope: changing any one byte of the header, separator or ciphertext fails before plaintext is released', () => {
-  fc.assert(fc.property(payload, recipientSet, fc.nat(), fc.integer({ min: 1, max: 255 }), (plain, picks, at, mask) => {
+test('envelope: changing any one byte of the header, separator or ciphertext fails before plaintext is released', async () => {
+  await fc.assert(fc.property(payload, recipientSet, fc.nat(), fc.integer({ min: 1, max: 255 }), (plain, picks, at, mask) => {
     const envelope = seal(plain, picks.map((i) => POOL[i].publicKey))
     const tampered = Buffer.from(envelope)
     tampered[at % tampered.length] ^= mask
@@ -117,14 +117,14 @@ test('envelope: changing any one byte of the header, separator or ciphertext fai
   }), RUNS)
 })
 
-test('recipient strings: encodePublicKey then decodePublicKey gives back the same key', () => {
-  fc.assert(fc.property(fc.uint8Array({ minLength: 1184, maxLength: 1184 }), (key) => {
+test('recipient strings: encodePublicKey then decodePublicKey gives back the same key', async () => {
+  await fc.assert(fc.property(fc.uint8Array({ minLength: 1184, maxLength: 1184 }), (key) => {
     const str = encodePublicKey(key)
     return str.startsWith('kxco1') && Buffer.from(decodePublicKey(str)).equals(Buffer.from(key))
   }), { numRuns: 200 })
 })
 
-test('recipient strings: a key of any other length is refused with KxcoVaultError', () => {
+test('recipient strings: a key of any other length is refused with KxcoVaultError', async () => {
   // Any length up to twice a key, with extra weight just either side of 1184
   // (ML-KEM-768) and 1568 (ML-KEM-1024), the two lengths a key can be.
   const length = fc.oneof(
@@ -133,13 +133,13 @@ test('recipient strings: a key of any other length is refused with KxcoVaultErro
     fc.integer({ min: 1564, max: 1572 }),
   )
   const wrongSize = length.filter((n) => n !== 1184 && n !== 1568).chain((n) => fc.uint8Array({ minLength: n, maxLength: n }))
-  fc.assert(fc.property(wrongSize, (bytes) => {
+  await fc.assert(fc.property(wrongSize, (bytes) => {
     assert.throws(() => decodePublicKey(encodePublicKey(bytes)), KxcoVaultError)
     return true
   }), { numRuns: 200 })
 })
 
-test('recipient strings: every checksum-valid kxco1 string either decodes to a key or is refused with KxcoVaultError', () => {
+test('recipient strings: every checksum-valid kxco1 string either decodes to a key or is refused with KxcoVaultError', async () => {
   // Any run of 5-bit words, and in particular runs the length of a real key
   // whose padding bits may or may not be zero.
   const words = fc.oneof(
@@ -148,7 +148,7 @@ test('recipient strings: every checksum-valid kxco1 string either decodes to a k
     fc.tuple(fc.uint8Array({ minLength: 1184, maxLength: 1184 }), fc.integer({ min: 0, max: 31 }))
       .map(([key, last]) => [...bech32m.toWords(key).slice(0, -1), last]),
   )
-  fc.assert(fc.property(words, (w) => {
+  await fc.assert(fc.property(words, (w) => {
     let key
     try {
       key = decodePublicKey(bech32m.encode('kxco', w, false))
@@ -159,12 +159,12 @@ test('recipient strings: every checksum-valid kxco1 string either decodes to a k
   }), { numRuns: 300 })
 })
 
-test('decryptPayload: any key, nonce, associated data and payload either opens or is refused with KxcoVaultError', () => {
+test('decryptPayload: any key, nonce, associated data and payload either opens or is refused with KxcoVaultError', async () => {
   const bytes = (max) => fc.uint8Array({ maxLength: max, size: 'max' }).map((b) => Buffer.from(b))
   const real = fc.tuple(fc.uint8Array({ minLength: 32, maxLength: 32 }), fc.uint8Array({ minLength: 12, maxLength: 12 }))
   const key = fc.oneof(real.map(([k]) => Buffer.from(k)), bytes(40))
   const nonce = fc.oneof(real.map(([, n]) => Buffer.from(n)), bytes(20))
-  fc.assert(fc.property(key, nonce, bytes(64), bytes(300), (k, n, ad, data) => {
+  await fc.assert(fc.property(key, nonce, bytes(64), bytes(300), (k, n, ad, data) => {
     try {
       decryptPayload(k, n, ad, data)
       return false // nothing here was sealed under this key, so nothing opens
@@ -174,11 +174,11 @@ test('decryptPayload: any key, nonce, associated data and payload either opens o
   }), { numRuns: 500 })
 })
 
-test('header: serializeHeader then parseHeaderText gives back every field', () => {
+test('header: serializeHeader then parseHeaderText gives back every field', async () => {
   const recipient = fc.record({ kid: hex(8), encapsulatedKey: hex(1088), wrappedDek: hex(48) }, { noNullPrototype: true })
   const created = fc.date({ min: new Date('2000-01-01T00:00:00Z'), max: new Date('2100-01-01T00:00:00Z'), noInvalidDate: true })
     .map((d) => d.toISOString().replace(/\.\d+Z$/, 'Z'))
-  fc.assert(fc.property(fc.array(recipient, { minLength: 1, maxLength: 5 }), hex(12), created, (recipients, nonce, when) => {
+  await fc.assert(fc.property(fc.array(recipient, { minLength: 1, maxLength: 5 }), hex(12), created, (recipients, nonce, when) => {
     const h = parseHeaderText(serializeHeader({ recipients, nonce, created: when }))
     assert.equal(h.algorithm, 'ml-kem-768+aes-256-gcm')
     assert.deepEqual(h.recipients, recipients)
@@ -188,7 +188,7 @@ test('header: serializeHeader then parseHeaderText gives back every field', () =
   }), { numRuns: 100 })
 })
 
-test('parseEnvelope: arbitrary text or bytes either parse or throw KxcoVaultError, never anything else', () => {
+test('parseEnvelope: arbitrary text or bytes either parse or throw KxcoVaultError, never anything else', async () => {
   // Header fragments, so generated input reaches past the version and
   // separator checks into the field parsing rather than failing on line one.
   const fragment = fc.oneof(
@@ -205,7 +205,7 @@ test('parseEnvelope: arbitrary text or bytes either parse or throw KxcoVaultErro
     fc.string({ unit: 'binary', maxLength: 300, size: 'max' }).map((s) => Buffer.from(s, 'utf-8')),
     fc.uint8Array({ maxLength: 300, size: 'max' }).map((b) => Buffer.from(b)),
   )
-  fc.assert(fc.property(input, (buf) => {
+  await fc.assert(fc.property(input, (buf) => {
     let parsed
     try {
       parsed = parseEnvelope(buf)
