@@ -126,13 +126,15 @@ test('recipient strings: encodePublicKey then decodePublicKey gives back the sam
 
 test('recipient strings: a key of any other length is refused with KxcoVaultError', async () => {
   // Any length up to twice a key, with extra weight just either side of 1184
-  // (ML-KEM-768) and 1568 (ML-KEM-1024), the two lengths a key can be.
+  // (ML-KEM-768), 1568 (ML-KEM-1024) and 1665 (MLKEM1024-P384), the three
+  // lengths a key can be.
   const length = fc.oneof(
     fc.integer({ min: 0, max: 3200 }),
     fc.integer({ min: 1180, max: 1188 }),
     fc.integer({ min: 1564, max: 1572 }),
+    fc.integer({ min: 1661, max: 1669 }),
   )
-  const wrongSize = length.filter((n) => n !== 1184 && n !== 1568).chain((n) => fc.uint8Array({ minLength: n, maxLength: n }))
+  const wrongSize = length.filter((n) => ![1184, 1568, 1665].includes(n)).chain((n) => fc.uint8Array({ minLength: n, maxLength: n }))
   await fc.assert(fc.property(wrongSize, (bytes) => {
     assert.throws(() => decodePublicKey(encodePublicKey(bytes)), KxcoVaultError)
     return true
